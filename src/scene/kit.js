@@ -1,9 +1,10 @@
-// Shared 320x180 pixel-art craft toolkit for authored TARS dioramas.
-// Every primitive operates on integer pixel coordinates with crisp edges,
-// Bayer ordered dithering, multi-tone shading, and warm radial light pools.
+// Shared 480x270 pixel-art craft toolkit for authored TARS dioramas.
+// 480x270 is an exact 4x integer scale on 1080p — fine enough for delicate
+// window mullions, clock hands, brickwork, and foliage while preserving crisp
+// nocturnal pixel-art charm, paired with velvety radial lighting bloom.
 
-export const DW = 320;
-export const DH = 180;
+export const DW = 480;
+export const DH = 270;
 
 export const BAYER4 = [
   [0 / 16, 8 / 16, 2 / 16, 10 / 16],
@@ -48,7 +49,7 @@ export function px(ctx, x, y, w, h, color) {
 }
 
 /**
- * Bake a 3-stop Bayer-dithered nocturnal sky into an offscreen 320x180 canvas.
+ * Bake a velvety 3-stop Bayer-dithered nocturnal sky at 480x270.
  */
 export function bakeDitheredSky(w, h, horizonY, topHex, midHex, horHex) {
   const c = document.createElement("canvas");
@@ -60,13 +61,13 @@ export function bakeDitheredSky(w, h, horizonY, topHex, midHex, horHex) {
   const top = parseHex(topHex);
   const mid = parseHex(midHex);
   const hor = parseHex(horHex);
-  const steps = 14;
+  const steps = 22;
 
   for (let y = 0; y < h; y++) {
     const t = Math.min(1, y / Math.max(1, horizonY));
-    const cA = t < 0.55 ? top : mid;
-    const cB = t < 0.55 ? mid : hor;
-    const localT = t < 0.55 ? t / 0.55 : (t - 0.55) / 0.45;
+    const cA = t < 0.52 ? top : mid;
+    const cB = t < 0.52 ? mid : hor;
+    const localT = t < 0.52 ? t / 0.52 : (t - 0.52) / 0.48;
     const scaled = localT * steps;
     const band = Math.floor(scaled);
     const frac = scaled - band;
@@ -86,105 +87,89 @@ export function bakeDitheredSky(w, h, horizonY, topHex, midHex, horHex) {
 }
 
 /**
- * Draw a soft dithered radial light pool (for streetlamps, moon halo, cafes).
+ * Velvety multi-stop radial bloom for streetlamps, cafes, moon, and lanterns.
  */
-export function drawDitheredGlow(ctx, cx, cy, radius, rgb, maxAlpha = 0.28) {
-  const x0 = Math.max(0, Math.floor(cx - radius));
-  const x1 = Math.min(DW - 1, Math.ceil(cx + radius));
-  const y0 = Math.max(0, Math.floor(cy - radius));
-  const y1 = Math.min(DH - 1, Math.ceil(cy + radius));
-  const r2 = radius * radius;
-
-  for (let y = y0; y <= y1; y++) {
-    const dy = y - cy;
-    for (let x = x0; x <= x1; x++) {
-      const dx = x - cx;
-      const d2 = dx * dx + dy * dy;
-      if (d2 >= r2) continue;
-      const falloff = 1 - Math.sqrt(d2) / radius;
-      const a = falloff * falloff;
-      if (a > BAYER4[y & 3][x & 3] * 0.85) {
-        ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(a * maxAlpha).toFixed(3)})`;
-        ctx.fillRect(x, y, 1, 1);
-      }
-    }
-  }
+export function drawSoftGlow(ctx, cx, cy, radius, rgb, maxAlpha = 0.32) {
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  g.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${maxAlpha})`);
+  g.addColorStop(0.35, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(maxAlpha * 0.48).toFixed(3)})`);
+  g.addColorStop(0.72, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(maxAlpha * 0.14).toFixed(3)})`);
+  g.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+  ctx.fillStyle = g;
+  ctx.fillRect(Math.floor(cx - radius), Math.floor(cy - radius), Math.ceil(radius * 2), Math.ceil(radius * 2));
 }
 
 /**
- * Draw a crisp pixel crescent or full moon with soft dithered halo.
+ * Draw a crisp pixel crescent or full moon with soft atmospheric halo.
  */
-export function drawPixelMoon(ctx, mx, my, r = 6, crescent = true) {
-  drawDitheredGlow(ctx, mx, my, r * 3.2, [225, 232, 255], 0.16);
+export function drawPixelMoon(ctx, mx, my, r = 9, crescent = true) {
+  drawSoftGlow(ctx, mx, my, r * 3.6, [220, 230, 255], 0.16);
   for (let dy = -r; dy <= r; dy++) {
     for (let dx = -r; dx <= r; dx++) {
       if (dx * dx + dy * dy > r * r) continue;
       if (crescent) {
-        const cx = dx + 2.6;
-        const cy = dy + 1.2;
-        if (cx * cx + cy * cy <= (r - 0.8) * (r - 0.8)) continue;
+        const cx = dx + r * 0.45;
+        const cy = dy + r * 0.18;
+        if (cx * cx + cy * cy <= (r - 1.1) * (r - 1.1)) continue;
       }
-      ctx.fillStyle = dx + dy < -1 ? "#fff9e2" : "#efe0b4";
+      ctx.fillStyle = dx + dy < -2 ? "#fffbe8" : "#efe2b8";
       ctx.fillRect(mx + dx, my + dy, 1, 1);
     }
   }
 }
 
 /**
- * Draw moonlit rim-lit nocturnal cloud strips.
+ * Draw delicate moonlit rim-lit nocturnal clouds.
  */
-export function drawRimCloud(ctx, x, y, w, h, darkCol = "#131c38", midCol = "#1e2b50", rimCol = "#334776") {
+export function drawRimCloud(ctx, x, y, w, h, darkCol = "#121a35", midCol = "#1d294d", rimCol = "#364c7d") {
   const ix = Math.round(x);
   const iy = Math.round(y);
   const iw = Math.round(w);
   const ih = Math.round(h);
-  // Base dark belly
-  px(ctx, ix, iy + 2, iw, Math.max(2, ih - 2), darkCol);
-  px(ctx, ix + 3, iy + 1, iw - 6, ih - 1, midCol);
-  // Upper puffs
-  px(ctx, ix + Math.floor(iw * 0.18), iy, Math.floor(iw * 0.34), 2, midCol);
-  px(ctx, ix + Math.floor(iw * 0.48), iy - 1, Math.floor(iw * 0.28), 3, midCol);
-  // Moonlit top rim highlight
-  px(ctx, ix + Math.floor(iw * 0.2), iy, Math.floor(iw * 0.3), 1, rimCol);
-  px(ctx, ix + Math.floor(iw * 0.5), iy - 1, Math.floor(iw * 0.24), 1, rimCol);
-  px(ctx, ix + 5, iy + 1, Math.floor(iw * 0.15), 1, rimCol);
+  px(ctx, ix + 4, iy + 3, iw - 8, Math.max(2, ih - 2), darkCol);
+  px(ctx, ix + 1, iy + 2, iw - 2, Math.max(2, ih - 2), midCol);
+  px(ctx, ix + Math.floor(iw * 0.16), iy, Math.floor(iw * 0.34), 3, midCol);
+  px(ctx, ix + Math.floor(iw * 0.46), iy - 1, Math.floor(iw * 0.30), 3, midCol);
+  // Subtle moonlit top rim highlight
+  px(ctx, ix + Math.floor(iw * 0.18), iy, Math.floor(iw * 0.30), 1, rimCol);
+  px(ctx, ix + Math.floor(iw * 0.48), iy - 1, Math.floor(iw * 0.25), 1, rimCol);
+  px(ctx, ix + 6, iy + 2, Math.floor(iw * 0.14), 1, rimCol);
 }
 
 /**
- * Draw a textured brick/stone/slate facade rectangle with subtle courses,
- * side shading, and optional cornice trim.
+ * Draw a finely textured brick/stone/slate facade at 480x270.
  */
 export function drawTexturedFacade(ctx, x, y, w, h, baseHex, { brick = true, trim = "#c7c2b8" } = {}) {
   px(ctx, x, y, w, h, baseHex);
-  const dark = shadeHex(baseHex, 0.78);
-  const light = shadeHex(baseHex, 1.15);
-  // Subtle brick/stone courses
+  const dark = shadeHex(baseHex, 0.80);
+  const light = shadeHex(baseHex, 1.13);
   if (brick) {
     ctx.fillStyle = dark;
     for (let row = 2; row < h; row += 3) {
       const off = (row & 1) * 2;
-      for (let col = off; col < w - 1; col += 4) {
-        ctx.fillRect(x + col, y + row, 2, 1);
+      for (let col = off; col < w - 1; col += 5) {
+        ctx.fillRect(x + col, y + row, 3, 1);
       }
     }
     ctx.fillStyle = light;
     for (let row = 1; row < h; row += 6) {
-      for (let col = 1; col < w - 2; col += 5) {
-        ctx.fillRect(x + col, y + row, 1, 1);
+      for (let col = 2; col < w - 2; col += 7) {
+        ctx.fillRect(x + col, y + row, 2, 1);
       }
     }
   }
-  // Right-edge shadow & left-edge subtle catchlight
-  px(ctx, x + w - 1, y, 1, h, shadeHex(baseHex, 0.65));
-  px(ctx, x, y, 1, h, shadeHex(baseHex, 1.08));
+  // Subtle vertical edge depth
+  px(ctx, x + w - 1, y, 1, h, shadeHex(baseHex, 0.62));
+  px(ctx, x + w - 2, y, 1, h, shadeHex(baseHex, 0.82));
+  px(ctx, x, y, 1, h, shadeHex(baseHex, 1.07));
   if (trim) {
     px(ctx, x, y, w, 1, trim);
   }
 }
 
 /**
- * Draw a multi-pane pixel window (typically 4x7 or 5x8) with crisp white/cream
- * frame, dark or warm-lit interior gradient, mullions, and optional curtains/flowerbox.
+ * Draw a delicate multi-pane pixel window (typically 6x10 or 7x11 at 480x270)
+ * with subtle mullions, restrained nocturnal warmth, curtains, and flowerboxes.
  */
 export function drawDetailedWindow(
   ctx,
@@ -194,71 +179,72 @@ export function drawDetailedWindow(
   h,
   {
     lit = false,
-    warmth = "amber", // "amber" | "cream" | "peach" | "cool"
-    frame = "#cbc6bc",
+    warmth = "amber", // "amber" | "dim" | "cream" | "peach" | "cool"
+    frame = "#bdb8ae",
     curtains = false,
     flowers = false,
   } = {},
 ) {
-  // Outer frame
+  // Fine 1px frame
   px(ctx, x, y, w, h, frame);
   const iw = w - 2;
   const ih = h - 2;
   if (iw <= 0 || ih <= 0) return;
 
   if (!lit) {
-    px(ctx, x + 1, y + 1, iw, ih, "#141a2b");
-    px(ctx, x + 1, y + 1, iw, 2, "#1c253d");
-    // Subtle dark mullion cross
-    if (iw >= 3) px(ctx, x + 1 + Math.floor(iw / 2), y + 1, 1, ih, "#2d3448");
-    if (ih >= 4) px(ctx, x + 1, y + 1 + Math.floor(ih / 2), iw, 1, "#2d3448");
+    px(ctx, x + 1, y + 1, iw, ih, "#121726");
+    px(ctx, x + 1, y + 1, iw, Math.max(1, Math.floor(ih * 0.32)), "#1a2238");
+    // Fine dark mullion cross
+    if (iw >= 3) px(ctx, x + 1 + Math.floor(iw / 2), y + 1, 1, ih, "#2a3145");
+    if (ih >= 5) px(ctx, x + 1, y + 1 + Math.floor(ih / 2), iw, 1, "#2a3145");
   } else {
     const palettes = {
-      amber: ["#ffea9e", "#ffc864", "#d98836"],
-      cream: ["#fff6d4", "#ffe099", "#cfa45e"],
-      peach: ["#ffd6a8", "#f29c6b", "#b85d44"],
-      cool: ["#d6f0ff", "#8cc9eb", "#4c7fa6"],
+      amber: ["#fce29a", "#ebb454", "#b8722c"],
+      dim: ["#c7a66d", "#967242", "#634627"],
+      cream: ["#fcf0ca", "#e6c47e", "#ad864c"],
+      peach: ["#f5c498", "#d9895b", "#994e38"],
+      cool: ["#badcf0", "#76a8c7", "#436b8c"],
     };
     const [topC, midC, botC] = palettes[warmth] || palettes.amber;
     px(ctx, x + 1, y + 1, iw, ih, midC);
     px(ctx, x + 1, y + 1, iw, Math.max(1, Math.floor(ih * 0.35)), topC);
     px(ctx, x + 1, y + ih, iw, 1, botC);
 
-    if (curtains && iw >= 3) {
-      px(ctx, x + 1, y + 1, 1, ih - 1, "#8c4a38");
-      px(ctx, x + iw, y + 1, 1, ih - 1, "#8c4a38");
+    if (curtains && iw >= 4) {
+      px(ctx, x + 1, y + 1, 1, ih - 1, "#7a4030");
+      px(ctx, x + iw, y + 1, 1, ih - 1, "#7a4030");
     }
-    // Mullion bar
-    if (ih >= 4) px(ctx, x + 1, y + 1 + Math.floor(ih / 2), iw, 1, "rgba(45,32,24,0.45)");
+    if (iw >= 4) px(ctx, x + 1 + Math.floor(iw / 2), y + 1, 1, ih, "rgba(40,28,22,0.36)");
+    if (ih >= 5) px(ctx, x + 1, y + 1 + Math.floor(ih / 2), iw, 1, "rgba(40,28,22,0.42)");
   }
 
-  // Sill & optional tiny window flowerbox
-  px(ctx, x, y + h, w, 1, "#9c978d");
-  if (flowers && w >= 4) {
-    px(ctx, x + 1, y + h - 1, w - 2, 1, "#2d6138");
-    px(ctx, x + 1, y + h - 2, 1, 1, "#e86868");
-    px(ctx, x + w - 2, y + h - 2, 1, 1, "#f2c95c");
+  // Subtle sill
+  px(ctx, x, y + h, w, 1, "#8c877e");
+  if (flowers && w >= 5) {
+    px(ctx, x + 1, y + h - 1, w - 2, 1, "#285932");
+    px(ctx, x + 1, y + h - 2, 1, 1, "#d95d5d");
+    px(ctx, x + w - 2, y + h - 2, 1, 1, "#e8be50");
   }
 }
 
 /**
- * Draw a lush multi-tone pixel tree whose lower canopy is warmly lit by
- * nearby streetlamps (signature nocturnal pixel-art look).
+ * Draw a refined multi-tone pixel tree with delicate dappled foliage and
+ * warm streetlamp under-glow.
  */
 export function drawPixelTree(ctx, cx, baseY, radius, seed = 1, lampLit = true) {
   const rng = mulberry32(seed);
-  // Trunk
-  px(ctx, cx - 1, baseY - Math.floor(radius * 0.8), 3, Math.floor(radius * 0.8), "#221a18");
-  px(ctx, cx, baseY - Math.floor(radius * 0.8), 1, Math.floor(radius * 0.8), "#3a2c26");
+  const trunkH = Math.floor(radius * 0.85);
+  px(ctx, cx - 2, baseY - trunkH, 4, trunkH, "#1c1614");
+  px(ctx, cx - 1, baseY - trunkH, 1, trunkH, "#30241f");
 
-  // Clustered leaf puffs
   const cy = baseY - Math.floor(radius * 1.15);
   const puffs = [
     [0, 0, radius],
-    [-radius * 0.65, 2, radius * 0.72],
-    [radius * 0.65, 2, radius * 0.72],
+    [-radius * 0.68, 3, radius * 0.72],
+    [radius * 0.68, 3, radius * 0.72],
     [-radius * 0.35, -radius * 0.55, radius * 0.68],
     [radius * 0.35, -radius * 0.5, radius * 0.66],
+    [0, -radius * 0.7, radius * 0.55],
   ];
 
   for (const [ox, oy, r] of puffs) {
@@ -269,16 +255,15 @@ export function drawPixelTree(ctx, cx, baseY, radius, seed = 1, lampLit = true) 
       for (let dx = -ri; dx <= ri; dx++) {
         const d2 = dx * dx + dy * dy;
         if (d2 > ri * ri) continue;
-        // Organic dappled pixel edge
-        if (d2 > (ri - 1.4) * (ri - 1.4) && rng() < 0.42) continue;
-        const relY = (py0 + dy - (cy - radius)) / (radius * 2.1);
-        let col = "#0d1f1d";
+        if (d2 > (ri - 1.8) * (ri - 1.8) && rng() < 0.48) continue;
+        const relY = (py0 + dy - (cy - radius)) / (radius * 2.15);
+        let col = "#0c1b19";
         if (relY > 0.72 && lampLit) {
-          col = rng() > 0.4 ? "#6b8744" : "#4a6b39";
-        } else if (relY > 0.45) {
-          col = rng() > 0.45 ? "#264731" : "#183326";
+          col = rng() > 0.38 ? "#6c8a47" : "#4b6c39";
+        } else if (relY > 0.48) {
+          col = rng() > 0.45 ? "#264630" : "#183024";
         } else {
-          col = rng() > 0.65 ? "#193327" : "#0e201d";
+          col = rng() > 0.68 ? "#193226" : "#0c1c1a";
         }
         ctx.fillStyle = col;
         ctx.fillRect(px0 + dx, py0 + dy, 1, 1);
@@ -288,21 +273,18 @@ export function drawPixelTree(ctx, cx, baseY, radius, seed = 1, lampLit = true) 
 }
 
 /**
- * Draw a vintage canal streetlamp with warm glowing globe & dithered light pool.
+ * Draw a vintage canal streetlamp with velvety warm golden radial bloom.
  */
-export function drawStreetlamp(ctx, x, baseY, height = 14) {
-  px(ctx, x, baseY - height, 1, height, "#1c1f2b");
-  px(ctx, x - 1, baseY - 2, 3, 2, "#161924");
+export function drawStreetlamp(ctx, x, baseY, height = 22) {
+  px(ctx, x, baseY - height, 2, height, "#191c26");
+  px(ctx, x - 1, baseY - 3, 4, 3, "#141720");
   // Lantern head
-  px(ctx, x - 1, baseY - height - 2, 3, 3, "#ffe494");
-  px(ctx, x, baseY - height - 1, 1, 1, "#fffbe6");
-  px(ctx, x - 1, baseY - height - 3, 3, 1, "#1c1f2b");
-  drawDitheredGlow(ctx, x, baseY - height - 1, 14, [255, 215, 130], 0.28);
+  px(ctx, x - 1, baseY - height - 3, 4, 4, "#ffe69e");
+  px(ctx, x, baseY - height - 2, 2, 2, "#fffdf0");
+  px(ctx, x - 2, baseY - height - 4, 6, 1, "#181b24");
+  drawSoftGlow(ctx, x + 1, baseY - height - 1, 28, [255, 212, 125], 0.32);
 }
 
-/**
- * Render crisp 3x5 pixel uppercase letters (for CAFE / PUB / BAR signs).
- */
 const FONT3X5 = {
   A: ["010", "101", "111", "101", "101"],
   B: ["110", "101", "110", "101", "110"],
@@ -313,8 +295,6 @@ const FONT3X5 = {
   G: ["011", "100", "101", "101", "011"],
   H: ["101", "101", "111", "101", "101"],
   I: ["111", "010", "010", "010", "111"],
-  J: ["001", "001", "001", "101", "010"],
-  K: ["101", "101", "110", "101", "101"],
   L: ["100", "100", "100", "100", "111"],
   M: ["101", "111", "101", "101", "101"],
   N: ["110", "101", "101", "101", "101"],
@@ -324,26 +304,23 @@ const FONT3X5 = {
   S: ["011", "100", "010", "001", "110"],
   T: ["111", "010", "010", "010", "010"],
   U: ["101", "101", "101", "101", "111"],
-  V: ["101", "101", "101", "101", "010"],
-  W: ["101", "101", "101", "111", "101"],
-  Y: ["101", "101", "010", "010", "010"],
 };
 
-export function drawPixelText(ctx, text, x, y, color = "#ffdf88") {
+export function drawPixelText(ctx, text, x, y, color = "#ffe48a", scale = 1) {
   ctx.fillStyle = color;
   let cx = Math.round(x);
   const cy = Math.round(y);
   for (const ch of text.toUpperCase()) {
     const g = FONT3X5[ch];
     if (!g) {
-      cx += 2;
+      cx += 2 * scale;
       continue;
     }
     for (let r = 0; r < 5; r++) {
       for (let c = 0; c < 3; c++) {
-        if (g[r][c] === "1") ctx.fillRect(cx + c, cy + r, 1, 1);
+        if (g[r][c] === "1") ctx.fillRect(cx + c * scale, cy + r * scale, scale, scale);
       }
     }
-    cx += 4;
+    cx += 4 * scale;
   }
 }
