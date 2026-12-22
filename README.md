@@ -8,7 +8,7 @@ Two autonomous DJs mix into each other 24/7 while the station's intelligence —
 
 [![Live](https://img.shields.io/badge/live-tars.dj-ffc86e?style=for-the-badge)](https://tars.dj)
 [![Built on QVAC](https://img.shields.io/badge/built_on-QVAC_·_Tether_local--AI-05060f?style=flat-square)](https://qvac.tether.io/)
-[![Decks](https://img.shields.io/badge/decks-LSDJ_+_MRT2-ECEEFF?style=flat-square)](https://github.com/fraserbrownirl/crowd-loop)
+[![Decks](https://img.shields.io/badge/decks-LSDJ_+_MRT2-ECEEFF?style=flat-square)](https://github.com/fraserbrownirl/tars)
 
 ---
 
@@ -79,7 +79,7 @@ Source of truth: `src/cities/index.js`.
 |---|---|
 | Intelligence | [QVAC](https://qvac.tether.io/) by Tether — LLM via `@qvac/sdk`, ACE-Step 1.5 via `@qvac/audiogen-ggml`, fully on-device |
 | Decks | [LSDJ](https://github.com/protocol-works/lsdj) + Magenta RealTime 2 |
-| Policy | Conductor daemon — [`fraserbrownirl/crowd-loop`](https://github.com/fraserbrownirl/crowd-loop) (private) |
+| Policy | Conductor daemon — [`fraserbrownirl/tars`](https://github.com/fraserbrownirl/tars) (private) |
 | Realtime | Self-hosted LiveKit on the box — tap/pulse data only; listener audio is Icecast |
 | Broadcast | BlackHole → sox/ffmpeg → Icecast → Caddy → Vercel `/stream` rewrite |
 | Video | Cloudflare R2 |
@@ -116,7 +116,7 @@ Loops go to R2 (`tars-loops` bucket), not the Vercel upload. Adding cities: see 
 ## Credits
 
 - **Intelligence:** [QVAC](https://qvac.tether.io/) — Tether's local-AI platform · [music generation](https://docs.qvac.tether.io/sdk/ai-capabilities/music-generation/) via `@qvac/audiogen-ggml`
-- **Decks:** [LSDJ](https://github.com/protocol-works/lsdj) · Magenta RealTime 2 · Conductor in [`crowd-loop`](https://github.com/fraserbrownirl/crowd-loop)
+- **Decks:** [LSDJ](https://github.com/protocol-works/lsdj) · Magenta RealTime 2 · Conductor in [`tars`](https://github.com/fraserbrownirl/tars)
 - **Site contract:** reverse-engineered from [loficities.com](https://loficities.com) via [morluto/rea](https://github.com/morluto/rea) — evidence in `docs/rea/`
 - **Visuals:** owned city night-loop collections (Europe + World Mix)
 - **Infra:** Green Mini Host · Icecast · Caddy · LiveKit · Cloudflare R2 + Turnstile · Vercel
