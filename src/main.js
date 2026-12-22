@@ -628,8 +628,12 @@ async function pollCredit() {
       procedural.setLiveState({ energy });
     }
     if (scene && typeof scene === "object" && renderMode === "canvas" && !customSceneSpec) {
-      procedural.setSpec(normalizeSceneSpec(scene));
-      syncRenderUI();
+      const norm = normalizeSceneSpec(scene);
+      if (procedural.spec?.id !== norm.id) {
+        procedural.setSpec(norm);
+        nowPlaying.textContent = `☾ ${norm.title} · wish scene`;
+        syncRenderUI();
+      }
     }
     if (credit && credit.name) {
       creditLine.textContent = `☾ for ${credit.name}${credit.country ? ` from ${credit.country}` : ""}`;
