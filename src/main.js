@@ -1,4 +1,8 @@
 import { CITIES, WEST, EAST, ROTATION_ORDER, loopUrl } from "./cities/index.js";
+import { ProceduralCityRenderer } from "./scene/renderer.js";
+import { citySceneSpec } from "./scene/presets.js";
+import { dreamScene } from "./scene/dream.js";
+import { normalizeSceneSpec } from "./scene/spec.js";
 
 const MANIFEST_URL = "/manifest.json";
 const DEFAULT_STREAM = "https://tars.dj/stream";
@@ -52,6 +56,113 @@ let preloader = makeLoopVideo();
 let hasFrame = false;
 let raf = 0, streamUrl = DEFAULT_STREAM;
 
+// --- Render mode: "video" (default 56 R2 loops) or "canvas" (live procedural
+// pixel cityscape driven by SceneSpec JSON). Video errors fall back to canvas.
+const renderBtn = document.getElementById("renderBtn");
+const dreamBtn = document.getElementById("dreamBtn");
+const dreamPanel = document.getElementById("dreamPanel");
+const dreamInput = document.getElementById("dreamInput");
+const dreamPhoto = document.getElementById("dreamPhoto");
+const dreamPhotoLabel = dreamPhoto.closest("label");
+const dreamCloseBtn = document.getElementById("dreamCloseBtn");
+const dreamStatus = document.getElementById("dreamStatus");
+const weatherChips = document.getElementById("weatherChips");
+
+const urlMode = new URLSearchParams(location.search).get("mode");
+let renderMode =
+  urlMode === "canvas" || urlMode === "video"
+    ? urlMode
+    : localStorage.getItem("tars:renderMode") || "video";
+let customSceneSpec = null; // set when user dreams a scene or /api/now sends one
+const procedural = new ProceduralCityRenderer(citySceneSpec(current));
+let lastFrameAt = performance.now();
+
+function syncRenderUI() {
+  const isCanvas = renderMode === "canvas";
+  renderBtn.textContent = isCanvas ? "✦ canvas" : "▣ video";
+  renderBtn.classList.toggle("active", isCanvas);
+  renderBtn.setAttribute("aria-pressed", String(isCanvas));
+  const activeWx = procedural.spec?.weather?.type;
+  for (const b of weatherChips.querySelectorAll("button")) {
+    b.classList.toggle("active", b.dataset.wx === activeWx);
+  }
+}
+
+function setRenderMode(mode, { persist = true } = {}) {
+  renderMode = mode === "canvas" ? "canvas" : "video";
+  if (persist) localStorage.setItem("tars:renderMode", renderMode);
+  if (renderMode === "canvas") {
+    nowPlaying.textContent = customSceneSpec
+      ? `✦ ${customSceneSpec.title} · live canvas`
+      : `${current.label} · live canvas`;
+  } else {
+    customSceneSpec = null;
+    if (video.dataset.city !== current.id) {
+      video.src = loopUrl(current);
+      video.dataset.city = current.id;
+      video.load();
+      video.play().catch(() => {});
+    }
+    if (video.readyState >= 2) nowPlaying.textContent = `${current.label} · 240s loop`;
+  }
+  clearTimeout(driftFallback);
+  if (drifting) armDriftFallback();
+  syncRenderUI();
+}
+
+renderBtn.addEventListener("click", () => {
+  setRenderMode(renderMode === "canvas" ? "video" : "canvas");
+});
+
+dreamBtn.addEventListener("click", () => {
+  const opening = dreamPanel.hidden;
+  dreamPanel.hidden = !opening;
+  dreamBtn.classList.toggle("active", opening);
+  if (opening) dreamInput.focus();
+});
+
+dreamCloseBtn.addEventListener("click", () => {
+  dreamPanel.hidden = true;
+  dreamBtn.classList.remove("active");
+});
+
+dreamPhoto.addEventListener("change", () => {
+  const f = dreamPhoto.files?.[0];
+  dreamPhotoLabel.classList.toggle("has-file", Boolean(f));
+  dreamPhotoLabel.querySelector("span").textContent = f ? `✓ ${f.name.slice(0, 12)}` : "+ photo";
+});
+
+dreamPanel.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const prompt = dreamInput.value.trim();
+  const imageFile = dreamPhoto.files?.[0] || null;
+  if (!prompt && !imageFile) return;
+  dreamStatus.textContent = "painting…";
+  const { spec, engine } = await dreamScene(prompt, {
+    imageFile,
+    onStatus: (msg) => { dreamStatus.textContent = msg; },
+  });
+  customSceneSpec = spec;
+  procedural.setSpec(spec);
+  setRenderMode("canvas");
+  if (drifting) setDrift(false);
+  dreamStatus.textContent = `live (${engine}) · ${spec.archetype} / ${spec.weather.type}`;
+});
+
+weatherChips.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-wx]");
+  if (!btn) return;
+  const wx = btn.dataset.wx;
+  const next = normalizeSceneSpec({
+    ...procedural.spec,
+    weather: { type: wx, intensity: wx === "clear" ? 0.25 : 0.6 },
+  });
+  procedural.setSpec(next);
+  if (customSceneSpec) customSceneSpec = next;
+  if (renderMode !== "canvas") setRenderMode("canvas");
+  syncRenderUI();
+});
+
 // --- Drift: auto-rotate west→east around the world at the 240s loop seam.
 // Default ON for visitors with no stored preference.
 const LOOP_SECONDS = 240;
@@ -75,7 +186,7 @@ function setDrift(on) {
 function armDriftFallback() {
   clearTimeout(driftFallback);
   driftFallback = setTimeout(() => {
-    if (drifting && video.readyState < 2) advanceDrift();
+    if (drifting && (renderMode === "canvas" || video.readyState < 2)) advanceDrift();
   }, LOOP_SECONDS * 1000);
 }
 
@@ -104,7 +215,17 @@ function resize() {
 }
 addEventListener("resize", resize); resize();
 
-function drawVideoFrame() {
+function drawVideoFrame(now = performance.now()) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameAt) / 1000));
+  lastFrameAt = now;
+
+  if (renderMode === "canvas") {
+    procedural.draw(ctx, canvas.width, canvas.height, dt);
+    hasFrame = true;
+    raf = requestAnimationFrame(drawVideoFrame);
+    return;
+  }
+
   // Seam watcher: only while drifting, only once frames flow (readyState≥2
   // is also the guard against arming before the first frame). A drop in
   // currentTime is the loop wrapping — ride the seam to the next city.
@@ -121,14 +242,13 @@ function drawVideoFrame() {
     const vw = video.videoWidth, vh = video.videoHeight;
     const scale = Math.max(cw / vw, ch / vh);
     const w = vw * scale, h = vh * scale;
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(video, (cw - w) / 2, (ch - h) / 2, w, h);
     hasFrame = true;
   } else if (!hasFrame) {
-    // First load only. After any frame has been shown the previous city
-    // stays up while the next one buffers — no black screen between cities.
-    ctx.fillStyle = "#07081a"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "#9ba0cc"; ctx.font = `${14 * devicePixelRatio}px ui-sans-serif`;
-    ctx.fillText("Loading loop…", 16 * devicePixelRatio, 28 * devicePixelRatio);
+    // First load only: paint the procedural city immediately while the MP4 warms
+    // up — zero black screen or "Loading loop…" flash on arrival.
+    procedural.draw(ctx, canvas.width, canvas.height, dt);
   }
   raf = requestAnimationFrame(drawVideoFrame);
 }
@@ -140,33 +260,45 @@ function setCity(id, { user = true, preloaded = false } = {}) {
   // the listener turns it back on.
   if (user && drifting) setDrift(false);
   current = c;
+  customSceneSpec = null;
+  procedural.setSpec(citySceneSpec(c));
+  syncRenderUI();
   lastVideoTime = 0; // new video starts at 0 — never read as a wrap
   clearTimeout(driftFallback);
   if (drifting) armDriftFallback();
-  if (!preloaded) {
-    video.src = loopUrl(c); video.load();
+  if (renderMode === "video") {
+    if (!preloaded) {
+      video.src = loopUrl(c); video.load();
+    }
+    video.dataset.city = c.id;
+    video.play().catch(() => {});
   }
-  video.dataset.city = c.id;
-  video.play().catch(() => {});
   // The previous city stays on screen while this one buffers — the status
   // line says where we're headed ("taking you to…") until frames arrive.
-  nowPlaying.textContent = `→ ${c.label}…`;
-  video.onplaying = () => { nowPlaying.textContent = `${c.label} · 240s loop`; };
+  nowPlaying.textContent = renderMode === "canvas" ? `${c.label} · live canvas` : `→ ${c.label}…`;
+  video.onplaying = () => {
+    if (renderMode === "video") nowPlaying.textContent = `${c.label} · 240s loop`;
+  };
   for (const b of picker.querySelectorAll("button")) b.classList.toggle("active", b.dataset.city === c.id);
   history.replaceState(null, "", `#${c.id}`);
   document.title = `${c.label} · TARS DJ`;
   localStorage.setItem("tars:city", c.id);
   video.onerror = () => {
-    // Keep the last good frame on screen; just say what happened.
-    nowPlaying.textContent = `${c.label} — video still uploading. Stream still works.`;
+    // Automatic graceful fallback to procedural canvas if a video loop fails.
+    if (renderMode === "video") {
+      setRenderMode("canvas", { persist: false });
+      nowPlaying.textContent = `${c.label} · live canvas (stream still works)`;
+    }
   };
   // Warm the next city on the route so drift's seam switch is a promotion,
-  // not a cold fetch.
-  const nextId = ROTATION_ORDER[(ROTATION_ORDER.indexOf(c.id) + 1) % ROTATION_ORDER.length];
-  if (preloader.dataset.city !== nextId) {
-    preloader.dataset.city = nextId;
-    preloader.src = loopUrl(CITIES.find(x => x.id === nextId));
-    preloader.load();
+  // not a cold fetch (only needed in video mode).
+  if (renderMode === "video") {
+    const nextId = ROTATION_ORDER[(ROTATION_ORDER.indexOf(c.id) + 1) % ROTATION_ORDER.length];
+    if (preloader.dataset.city !== nextId) {
+      preloader.dataset.city = nextId;
+      preloader.src = loopUrl(CITIES.find(x => x.id === nextId));
+      preloader.load();
+    }
   }
 }
 
@@ -484,12 +616,21 @@ async function postWish(text, turnstileToken) {
   return { status: r.status, ok: r.ok, body };
 }
 
-// On-air credit: while a wish holds the air, the station credits its wisher.
+// On-air credit + live station mood/energy/scene from GET /api/now.
+// Never routes <audio> through Web Audio — station pushes energy/scene here.
 const creditLine = document.getElementById("creditLine");
 async function pollCredit() {
   try {
     const r = await fetch("/api/now", { cache: "no-store" });
-    const { credit } = r.ok ? await r.json() : {};
+    const data = r.ok ? await r.json() : {};
+    const { credit, energy, scene } = data;
+    if (typeof energy === "number") {
+      procedural.setLiveState({ energy });
+    }
+    if (scene && typeof scene === "object" && renderMode === "canvas" && !customSceneSpec) {
+      procedural.setSpec(normalizeSceneSpec(scene));
+      syncRenderUI();
+    }
     if (credit && credit.name) {
       creditLine.textContent = `☾ for ${credit.name}${credit.country ? ` from ${credit.country}` : ""}`;
       creditLine.hidden = false;
