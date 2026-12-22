@@ -4,6 +4,7 @@
 // live { energy, mood } inputs (zero Web Audio coupling).
 
 import { normalizeSceneSpec } from "./spec.js";
+import { AmsterdamDiorama } from "./diorama-amsterdam.js";
 
 const PW = 480;
 const PH = 270;
@@ -70,6 +71,7 @@ export class ProceduralCityRenderer {
     this.time = 0;
     this.lightning = 0;
     this.nextLightning = 6;
+    this.amsterdam = null;
 
     this.setSpec(spec);
   }
@@ -77,6 +79,7 @@ export class ProceduralCityRenderer {
   setLiveState({ energy } = {}) {
     if (typeof energy === "number" && Number.isFinite(energy)) {
       this.targetEnergy = Math.max(0, Math.min(1, energy));
+      if (this.amsterdam) this.amsterdam.setLiveState({ energy: this.targetEnergy });
     }
   }
 
@@ -84,6 +87,10 @@ export class ProceduralCityRenderer {
     this.spec = normalizeSceneSpec(rawSpec);
     this.targetEnergy = this.spec.energy;
     this.liveEnergy = this.spec.energy;
+    if (this.spec.id === "amsterdam") {
+      if (!this.amsterdam) this.amsterdam = new AmsterdamDiorama();
+      this.amsterdam.setLiveState({ energy: this.spec.energy, weather: this.spec.weather });
+    }
     this.waterY = this.spec.city.water ? Math.round(PH * 0.74) : Math.round(PH * 0.87);
     this._buildScene();
   }
@@ -318,6 +325,10 @@ export class ProceduralCityRenderer {
   }
 
   draw(ctx, cw, ch, dt = 1 / 60) {
+    if (this.spec.id === "amsterdam" && this.amsterdam) {
+      this.amsterdam.draw(ctx, cw, ch, dt);
+      return;
+    }
     // Smoothly approach live energy
     this.liveEnergy += (this.targetEnergy - this.liveEnergy) * Math.min(1, dt * 2.5);
     const pace = 0.65 + this.liveEnergy * 0.75;
