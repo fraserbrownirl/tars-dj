@@ -50,6 +50,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .dream-panel input[type="text"]:focus{border-color:var(--accent)}
 .dream-panel button,.dream-file{padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:#0f1024;color:var(--text);cursor:pointer;font-size:11.5px;white-space:nowrap}
 .dream-panel button:hover,.dream-file:hover{border-color:var(--accent)}
+.dream-panel button.active{border-color:var(--accent);color:var(--accent)}
 .dream-file.has-file{border-color:var(--accent);color:var(--accent)}
 .weather-chips{display:flex;gap:5px;flex-wrap:wrap}
 .weather-chips button{padding:3px 8px;font-size:11px;color:var(--muted)}

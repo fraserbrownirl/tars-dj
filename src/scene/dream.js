@@ -190,54 +190,125 @@ export function synthesizeSceneFromPrompt(prompt, imagePalette = null) {
   return normalizeSceneSpec(base);
 }
 
+// Optional QVAC Browser Vision worker (lazy-spawned ONLY on user opt-in).
+let qvacWorker = null;
+let qvacReady = false;
+let reqSeq = 1;
+const pendingReqs = new Map();
+let activeStatusCb = null;
+
+function ensureQvacWorker() {
+  if (qvacWorker) return qvacWorker;
+  qvacWorker = new Worker(new URL("./qvac-worker.js", import.meta.url), { type: "module" });
+  qvacWorker.onmessage = (ev) => {
+    const msg = ev.data || {};
+    if (msg.type === "status") {
+      if (activeStatusCb) activeStatusCb(msg.text);
+      return;
+    }
+    if (msg.type === "ready") {
+      qvacReady = true;
+      return;
+    }
+    if (msg.type === "result" && pendingReqs.has(msg.id)) {
+      const { resolve, reject } = pendingReqs.get(msg.id);
+      pendingReqs.delete(msg.id);
+      if (msg.ok) resolve(msg);
+      else reject(new Error(msg.error || "QVAC worker error"));
+    }
+  };
+  return qvacWorker;
+}
+
+function callQvacWorker(payload, transfer = [], onStatus = () => {}) {
+  activeStatusCb = onStatus;
+  const worker = ensureQvacWorker();
+  const id = reqSeq++;
+  return new Promise((resolve, reject) => {
+    pendingReqs.set(id, { resolve, reject });
+    worker.postMessage({ ...payload, id }, transfer);
+  });
+}
+
+export function hasWebGpu() {
+  return typeof navigator !== "undefined" && Boolean(navigator.gpu);
+}
+
+export function isQvacVisionReady() {
+  return qvacReady;
+}
+
+export async function enableQvacVision(onStatus = () => {}) {
+  if (!hasWebGpu()) throw new Error("WebGPU not available in this browser");
+  await callQvacWorker({ type: "preload" }, [], onStatus);
+  qvacReady = true;
+}
+
+/** Encode a SceneSpec into a compact URL-safe #scene=... fragment. */
+export function encodeSceneHash(spec) {
+  const json = JSON.stringify(spec);
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return "scene=" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** Decode a #scene=... fragment back into a normalized SceneSpec, or null. */
+export function decodeSceneHash(hashStr) {
+  if (!hashStr || !hashStr.startsWith("scene=")) return null;
+  try {
+    const b64 = hashStr.slice(6).replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    return normalizeSceneSpec(parsed);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Optional QVAC Browser SDK path (lazy-loaded only when a GGUF model URL is
- * configured via ?qvacModel=... or localStorage["tars:qvacModel"]).
- * Falls back cleanly to synthesizeSceneFromPrompt() if unavailable.
+ * Dream a SceneSpec from a prompt + optional photo.
+ * Uses QVAC VisionPsy2-490M on WebGPU when `useQvac` is enabled (and falls back
+ * gracefully to instant local + image-palette synthesis if anything fails).
  */
-export async function dreamScene(prompt, { imageFile = null, onStatus = () => {} } = {}) {
+export async function dreamScene(prompt, { imageFile = null, useQvac = false, onStatus = () => {} } = {}) {
   let imagePalette = null;
+  let imageBytes = null;
   if (imageFile) {
-    onStatus("reading image palette…");
+    onStatus("reading photo…");
     try {
-      imagePalette = await extractImagePalette(imageFile);
+      const [pal, buf] = await Promise.all([
+        extractImagePalette(imageFile),
+        useQvac ? imageFile.arrayBuffer() : Promise.resolve(null),
+      ]);
+      imagePalette = pal;
+      imageBytes = buf;
     } catch {
       imagePalette = null;
     }
   }
 
-  const qvacModel =
-    new URLSearchParams(location.search).get("qvacModel") ||
-    localStorage.getItem("tars:qvacModel") ||
-    "";
-
-  if (qvacModel && typeof navigator !== "undefined" && navigator.gpu) {
+  if (useQvac && hasWebGpu()) {
     try {
-      onStatus("loading QVAC WebGPU…");
-      // Dynamic import keeps @qvac/sdk out of the default 15KB bundle until enabled.
-      const sdkName = "@qvac/sdk";
-      const qvac = await import(/* @vite-ignore */ sdkName);
-      if (typeof qvac.loadModel === "function" && typeof qvac.completion === "function") {
-        const modelId = await qvac.loadModel(qvacModel);
-        onStatus("dreaming on QVAC WebGPU…");
-        const paletteHint = imagePalette
-          ? ` Reference photo palette: sky ${imagePalette.sky.top}/${imagePalette.sky.horizon}, accent ${imagePalette.palette.accent}.`
-          : "";
-        const res = await qvac.completion({
-          modelId,
-          prompt: `${SCENE_SYSTEM_PROMPT}\n\nUser request: ${prompt || "nocturnal lofi city"}${paletteHint}\nJSON:`,
-          max_tokens: 260,
-          temperature: 0.7,
-        });
-        const text = typeof res === "string" ? res : res?.text || res?.content || "";
-        const match = text.match(/\{[\s\S]*\}/);
-        if (match) {
-          const parsed = JSON.parse(match[0]);
-          return { spec: normalizeSceneSpec(parsed), engine: "qvac-webgpu" };
-        }
+      const paletteHint = imagePalette
+        ? `sky ${imagePalette.sky.top}/${imagePalette.sky.horizon}, accent ${imagePalette.palette.accent}`
+        : "";
+      const transfer = imageBytes ? [imageBytes] : [];
+      const res = await callQvacWorker(
+        { type: "dream", prompt, imageBytes, paletteHint },
+        transfer,
+        onStatus,
+      );
+      if (res.spec) {
+        return {
+          spec: normalizeSceneSpec(res.spec),
+          engine: `qvac-${res.device || "webgpu"}`,
+        };
       }
-    } catch {
-      /* fall through to instant local synthesizer */
+    } catch (err) {
+      onStatus(`QVAC fallback (${err instanceof Error ? err.message : "error"})`);
     }
   }
 

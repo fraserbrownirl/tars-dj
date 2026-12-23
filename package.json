@@ -9,7 +9,9 @@
     "check:config": "node scripts/check-vercel-config.mjs",
     "smoke:security": "node scripts/smoke-security.mjs"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@qvac/llm-llamacpp": "^0.82.0"
+  },
   "devDependencies": {
     "vite": "^6.4.0"
   }

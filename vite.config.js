@@ -17,6 +17,10 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy,
     },
+    worker: { format: "es" },
+    optimizeDeps: {
+      exclude: ["@qvac/llm-llamacpp"],
+    },
     publicDir: "public",
   };
 });

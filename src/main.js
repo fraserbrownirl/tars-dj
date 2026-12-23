@@ -1,7 +1,7 @@
 import { CITIES, WEST, EAST, ROTATION_ORDER, loopUrl } from "./cities/index.js";
 import { ProceduralCityRenderer } from "./scene/renderer.js";
 import { citySceneSpec } from "./scene/presets.js";
-import { dreamScene } from "./scene/dream.js";
+import { dreamScene, enableQvacVision, hasWebGpu, encodeSceneHash, decodeSceneHash } from "./scene/dream.js";
 import { normalizeSceneSpec } from "./scene/spec.js";
 
 const MANIFEST_URL = "/manifest.json";
@@ -64,9 +64,15 @@ const dreamPanel = document.getElementById("dreamPanel");
 const dreamInput = document.getElementById("dreamInput");
 const dreamPhoto = document.getElementById("dreamPhoto");
 const dreamPhotoLabel = dreamPhoto.closest("label");
+const qvacToggleBtn = document.getElementById("qvacToggleBtn");
+const dreamShareBtn = document.getElementById("dreamShareBtn");
 const dreamCloseBtn = document.getElementById("dreamCloseBtn");
 const dreamStatus = document.getElementById("dreamStatus");
 const weatherChips = document.getElementById("weatherChips");
+let useQvacVision = false;
+if (!hasWebGpu()) {
+  qvacToggleBtn.hidden = true;
+}
 
 const urlMode = new URLSearchParams(location.search).get("mode");
 let renderMode =
@@ -132,20 +138,59 @@ dreamPhoto.addEventListener("change", () => {
   dreamPhotoLabel.querySelector("span").textContent = f ? `✓ ${f.name.slice(0, 12)}` : "+ photo";
 });
 
+qvacToggleBtn.addEventListener("click", async () => {
+  if (useQvacVision) {
+    useQvacVision = false;
+    qvacToggleBtn.classList.remove("active");
+    qvacToggleBtn.textContent = "⚡ QVAC";
+    dreamStatus.textContent = "instant local mode";
+    return;
+  }
+  qvacToggleBtn.disabled = true;
+  qvacToggleBtn.textContent = "⚡ loading…";
+  try {
+    await enableQvacVision((msg) => { dreamStatus.textContent = msg; });
+    useQvacVision = true;
+    qvacToggleBtn.classList.add("active");
+    qvacToggleBtn.textContent = "⚡ QVAC on";
+    dreamStatus.textContent = "QVAC VisionPsy2 ready on WebGPU";
+  } catch (err) {
+    useQvacVision = false;
+    qvacToggleBtn.textContent = "⚡ QVAC";
+    dreamStatus.textContent = `QVAC unavailable: ${err instanceof Error ? err.message : "error"}`;
+  } finally {
+    qvacToggleBtn.disabled = false;
+  }
+});
+
+dreamShareBtn.addEventListener("click", async () => {
+  const hash = encodeSceneHash(procedural.spec);
+  const url = `${location.origin}${location.pathname}#${hash}`;
+  history.replaceState(null, "", `#${hash}`);
+  try {
+    await navigator.clipboard.writeText(url);
+    dreamStatus.textContent = "copied shareable room link";
+  } catch {
+    dreamStatus.textContent = "link updated in address bar";
+  }
+});
+
 dreamPanel.addEventListener("submit", async (e) => {
   e.preventDefault();
   const prompt = dreamInput.value.trim();
   const imageFile = dreamPhoto.files?.[0] || null;
   if (!prompt && !imageFile) return;
-  dreamStatus.textContent = "painting…";
+  dreamStatus.textContent = useQvacVision ? "QVAC Vision dreaming…" : "painting…";
   const { spec, engine } = await dreamScene(prompt, {
     imageFile,
+    useQvac: useQvacVision,
     onStatus: (msg) => { dreamStatus.textContent = msg; },
   });
   customSceneSpec = spec;
   procedural.setSpec(spec);
   setRenderMode("canvas");
   if (drifting) setDrift(false);
+  history.replaceState(null, "", `#${encodeSceneHash(spec)}`);
   dreamStatus.textContent = `live (${engine}) · ${spec.archetype} / ${spec.weather.type}`;
 });
 
@@ -537,9 +582,18 @@ addEventListener("keydown", kickstart);
 
 buildPicker();
 initStream().then(attemptAutoplay);
-const hash = location.hash.slice(1) || localStorage.getItem("tars:city") || "london";
-setCity(CITIES.some(c=>c.id===hash) ? hash : CITIES[0].id, { user: false });
-setDrift(drifting); // paint the toggle; arms the fallback when on
+const rawHash = location.hash.slice(1);
+const sharedSpec = decodeSceneHash(rawHash);
+if (sharedSpec) {
+  customSceneSpec = sharedSpec;
+  procedural.setSpec(sharedSpec);
+  setRenderMode("canvas", { persist: false });
+  setDrift(false);
+} else {
+  const hash = rawHash || localStorage.getItem("tars:city") || "london";
+  setCity(CITIES.some(c=>c.id===hash) ? hash : CITIES[0].id, { user: false });
+  setDrift(drifting); // paint the toggle; arms the fallback when on
+}
 
 // Listener wish → the station's request pipeline. The QVAC LLM on the box
 // rewrites the wish into the channel's lofi vocabulary; ACE-Step composes it;
